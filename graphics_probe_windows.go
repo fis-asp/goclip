@@ -11,7 +11,7 @@ import (
 	"goclip/internal/mesalaunch"
 
 	"github.com/go-gl/gl/v2.1/gl"
-	"github.com/go-gl/glfw/v3.3/glfw"
+	"github.com/go-gl/glfw/v3.4/glfw"
 )
 
 func probeOpenGL(requireMesa bool) (int, error) {
