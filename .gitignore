@@ -19,6 +19,8 @@ coverage*.out
 /bin/
 /build/
 /dist/
+/cmd/goclip-mesa/payload/
+/cmd/goclip-mesa/goclip-mesa.syso
 
 # Dependency directories (uncomment if you vendor)
 # vendor/

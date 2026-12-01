@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -18,6 +19,7 @@ import (
 	"C"
 
 	"goclip/config"
+	"goclip/internal/mesalaunch"
 	"goclip/localization"
 
 	_ "embed"
@@ -1319,6 +1321,14 @@ func applyHotkeySettings(clipboardCfg, textCfg config.HotkeyConfig) {
 }
 
 func main() {
+	if len(os.Args) == 2 && (os.Args[1] == mesalaunch.ProbeNativeArg || os.Args[1] == mesalaunch.ProbeMesaArg) {
+		status, err := probeOpenGL(os.Args[1] == mesalaunch.ProbeMesaArg)
+		if err != nil {
+			log.Printf("OpenGL probe: %v", err)
+		}
+		os.Exit(status)
+	}
+
 	// Load configuration from disk
 	if err := config.Load(); err != nil {
 		// Config load failed, continue with defaults

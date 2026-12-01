@@ -9,15 +9,26 @@ on:
       - '**.go'
       - 'go.mod'
       - 'go.sum'
+      - 'scripts/build-windows-mesa.ps1'
+      - '.github/workflows/build-windows.yml'
+  pull_request:
+    paths:
+      - '**.go'
+      - 'go.mod'
+      - 'go.sum'
+      - 'scripts/build-windows-mesa.ps1'
       - '.github/workflows/build-windows.yml'
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   get-version:
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     outputs:
       version: ${{ steps.semrel.outputs.version }}
     steps:
@@ -35,15 +46,20 @@ jobs:
 
   build-windows:
     needs: get-version
-    if: needs.get-version.outputs.version != ''
+    if: >-
+      !cancelled() &&
+      (github.event_name == 'pull_request' ||
+      (needs.get-version.result == 'success' && needs.get-version.outputs.version != ''))
     runs-on: windows-latest
+    outputs:
+      native-artifact-id: ${{ steps.native-artifact.outputs.artifact-id }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
       - name: Set up Go
-        uses: actions/setup-go@v4
+        uses: actions/setup-go@v6
         with:
           go-version: '1.24.x'
           cache: true
@@ -61,13 +77,15 @@ jobs:
 
       - name: Set build environment
         shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ needs.get-version.outputs.version || '0.0.0' }}
         run: |
           echo "CGO_ENABLED=1" >> $Env:GITHUB_ENV
           echo "GOOS=windows" >> $Env:GITHUB_ENV
           echo "GOARCH=amd64" >> $Env:GITHUB_ENV
           echo "CC=x86_64-w64-mingw32-gcc" >> $Env:GITHUB_ENV
           # Use the version output from the previous job
-          echo "APP_VERSION=v${{ needs.get-version.outputs.version }}" >> $Env:GITHUB_ENV
+          echo "APP_VERSION=v$Env:RELEASE_VERSION" >> $Env:GITHUB_ENV
 
       - name: Get Go bin path
         id: go-bin
@@ -97,7 +115,7 @@ jobs:
           } else {
             $ver = "0.0.0.0"
           }
-          & $gv -platform-specific -64 `
+          & $gv -64 -o resource_windows_amd64.syso `
             -icon "assets/logo/app.ico" `
             -product-name "goclip" `
             -description "goclip" `
@@ -119,7 +137,8 @@ jobs:
         run: |
           Compress-Archive -Path dist/goclip-windows-amd64.exe -DestinationPath dist/goclip-${Env:APP_VERSION}-windows-amd64.zip
 
-      - name: Upload artifact
+      - name: Upload native artifact
+        id: native-artifact
         uses: actions/upload-artifact@v4
         with:
           name: goclip-${{ env.APP_VERSION }}-windows-amd64
@@ -129,14 +148,69 @@ jobs:
             dist/goclip-${{ env.APP_VERSION }}-windows-amd64.zip
           if-no-files-found: error
 
+      - name: Test renderer selection and build Mesa launcher
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          go test -mod=readonly ./internal/mesalaunch
+          Copy-Item -LiteralPath resource_windows_amd64.syso -Destination cmd/goclip-mesa/goclip-mesa.syso
+          ./scripts/build-windows-mesa.ps1 -NativeExe dist/goclip-windows-amd64.exe -Version $Env:APP_VERSION `
+            -SevenZip "${Env:ProgramFiles}\7-Zip\7z.exe"
+          $nativeImports = & x86_64-w64-mingw32-objdump -p dist/goclip-windows-amd64.exe
+          if (-not ($nativeImports -match 'DLL Name:\s*opengl32\.dll')) {
+            throw 'The native GUI must import opengl32.dll.'
+          }
+          $imports = & x86_64-w64-mingw32-objdump -p dist/goclip-windows-amd64-mesa.exe
+          if ($imports -match 'DLL Name:\s*(opengl32|libgallium_wgl)\.dll') {
+            throw 'The launcher must not load OpenGL before it selects a renderer.'
+          }
 
+      - name: Upload Mesa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: goclip-${{ env.APP_VERSION }}-windows-amd64-mesa
+          path: |
+            dist/goclip-windows-amd64-mesa.exe
+            dist/goclip-windows-amd64-mesa-notices.zip
+            dist/goclip-windows-amd64-mesa.cdx.json
+          if-no-files-found: error
+
+  publish-windows:
+    needs: [get-version, build-windows]
+    if: >-
+      !cancelled() &&
+      github.event_name != 'pull_request' &&
+      needs.build-windows.outputs.native-artifact-id != '' &&
+      (vars.PUBLISH_WINDOWS_MESA != 'true' || needs.build-windows.result == 'success')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      APP_VERSION: v${{ needs.get-version.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: goclip-${{ env.APP_VERSION }}-windows-amd64
+          path: dist
+      - uses: actions/download-artifact@v4
+        if: vars.PUBLISH_WINDOWS_MESA == 'true'
+        with:
+          name: goclip-${{ env.APP_VERSION }}-windows-amd64-mesa
+          path: dist
+      - name: Select release assets
+        id: assets
+        env:
+          PUBLISH_WINDOWS_MESA: ${{ vars.PUBLISH_WINDOWS_MESA }}
+        run: |
+          assets="dist/goclip-windows-amd64.exe,dist/goclip-${APP_VERSION}-windows-amd64.exe,dist/goclip-${APP_VERSION}-windows-amd64.zip"
+          if [ "$PUBLISH_WINDOWS_MESA" = "true" ]; then
+            assets="$assets,dist/goclip-windows-amd64-mesa.exe,dist/goclip-windows-amd64-mesa-notices.zip,dist/goclip-windows-amd64-mesa.cdx.json"
+          fi
+          printf 'paths=%s\n' "$assets" >> "$GITHUB_OUTPUT"
       - name: Publish GitHub Release (tagged)
         uses: ncipollo/release-action@v1
         with:
-          artifacts: |
-            dist/goclip-windows-amd64.exe
-            dist/goclip-${{ env.APP_VERSION }}-windows-amd64.exe
-            dist/goclip-${{ env.APP_VERSION }}-windows-amd64.zip
+          artifacts: ${{ steps.assets.outputs.paths }}
           tag: v${{ needs.get-version.outputs.version }}
           name: v${{ needs.get-version.outputs.version }}
           allowUpdates: true

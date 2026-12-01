@@ -45,7 +45,7 @@ Some apps and browser-embedded consoles (e.g. VMware/KVM) ignore Unicode paste o
 - **Modifier compatibility mode** that sends Alt/Shift/AltGr via hardware scan codes for stubborn consoles (Citrix Workspace, HPE iLO, etc.)
 - **Modern dark-mode GUI** (Fyne)
 - **Localized UI** – auto-detects your OS language with an in-app dropdown to switch (currently English & German)
-- **No install required** – single portable binary
+- **No install required** – portable executables, with an optional Windows Mesa fallback
 - **Cross-platform** – Windows and macOS supported
 
 ### Modifier Compatibility Mode
@@ -133,7 +133,7 @@ This is why web consoles and VMs that ignore paste/Unicode still receive keystro
 
 ### Windows
 - Windows 10/11 (x64)
-- Go 1.22+ (to build)
+- Go 1.24.6+ (to build)
 - CGO toolchain (MinGW-w64) for Fyne
 
 ### macOS
@@ -157,6 +157,16 @@ go build -trimpath -ldflags="-H=windowsgui -s -w" -o goclip.exe .
 
 If you need MinGW-w64 for CGO on the GitHub runner, see the provided workflow.
 
+To also build `goclip-windows-amd64-mesa.exe`, use PowerShell 7 and 7-Zip:
+
+```powershell
+New-Item -ItemType Directory -Force dist | Out-Null
+go build -mod=readonly -trimpath -ldflags="-H=windowsgui -s -w" -o dist/goclip-windows-amd64.exe .
+./scripts/build-windows-mesa.ps1 -NativeExe dist/goclip-windows-amd64.exe -Version dev -SevenZip "C:\Program Files\7-Zip\7z.exe"
+```
+
+The script verifies the pinned Mesa archive and bundles only its two x64 OpenGL DLLs, the native goclip executable, and third-party notices. It also produces a notices archive and a CycloneDX SBOM for the Mesa payload.
+
 ### macOS
 
 ```bash
@@ -170,6 +180,8 @@ The built binary can be run directly or packaged into an `.app` bundle for distr
 ---
 
 ## Run
+
+**Windows:** Use `goclip-windows-amd64.exe` if native OpenGL works. On a VM or when you want automatic fallback, use `goclip-windows-amd64-mesa.exe`. It checks for a native OpenGL 2.1 window in the current session first. If that context is unsupported, it runs goclip with Mesa LLVMpipe (CPU rendering). The launcher stages the executable in a temporary directory under `%LOCALAPPDATA%`, stages the Mesa DLLs only for fallback, and cleans up after goclip exits. It does not modify system OpenGL files or require administrator access. If Windows application control blocks the staged executable or DLLs, use an approved deployment rather than disabling the policy.
 
 1. Launch **goclip** (on Windows: `goclip.exe`, on macOS: `./goclip` or double-click the app).
 2. Pick **Keyboard Layout** (Windows only - or keep "Auto (Use System)"). On macOS, the system layout is used automatically.
@@ -191,9 +203,10 @@ This repo includes workflows to build and publish binaries on push and tags:
 
 - Runs on `windows-latest`
 - Installs **MinGW-w64** for CGO
-- Builds `goclip-windows-amd64.exe`
-- Uploads artifacts
+- Builds `goclip-windows-amd64.exe` and the optional `goclip-windows-amd64-mesa.exe` launcher
+- Uploads both builds for testing, including on pull requests (which do not publish releases)
 - On tags (`v*`) also creates a **GitHub Release** and attaches the files
+- Publishes the Mesa launcher, notices, and SBOM only when the repository variable `PUBLISH_WINDOWS_MESA` is `true`. Before enabling it, review the bundled dependency notices and verify that the launcher opens and types into the intended target both on a native Windows PC and in the affected VM session. On the PC, the child process should load the system `opengl32.dll`; on the VM, it should load `opengl32.dll` and `libgallium_wgl.dll` from the staged `mesa` directory.
 
 ### macOS workflow
 ```

@@ -57,6 +57,11 @@ type LabelSet struct {
 	CompatibilityHelpTitle           string
 	CompatibilityHelpMessage         string
 	AbortOnFocusChange               string
+	LaunchStageFailed                string
+	LaunchNativeProbeFailed          string
+	LaunchMesaProbeFailed            string
+	LaunchAppFailed                  string
+	LaunchCleanupFailed              string
 
 	// Settings page
 	SettingsTitle               string
@@ -157,6 +162,11 @@ var (
 				CompatibilityHelpTitle:           "Modifier compatibility",
 				CompatibilityHelpMessage:         "Some apps may not detect Alt, Shift, or AltGr correctly. Auto: Applies a fix for known apps like Citrix Workspace or HPE iLO. Always on: Always apply the fix. Off: Never apply the fix.",
 				AbortOnFocusChange:               "Abort on focus change",
+				LaunchStageFailed:                "Could not prepare goclip in your local app data folder.",
+				LaunchNativeProbeFailed:          "The Windows OpenGL check failed unexpectedly. Mesa was not started.",
+				LaunchMesaProbeFailed:            "Native OpenGL is unavailable and Mesa LLVMpipe could not start. Check whether Windows allows the bundled DLLs to load.",
+				LaunchAppFailed:                  "The goclip window could not start or closed unexpectedly.",
+				LaunchCleanupFailed:              "Could not remove goclip's temporary launch files.",
 
 				// Settings page
 				SettingsTitle:               "Settings",
@@ -244,6 +254,11 @@ var (
 				CompatibilityHelpTitle:           "Modifikatorkompatibilität",
 				CompatibilityHelpMessage:         "Manche Apps erkennen Alt, Shift oder AltGr nicht richtig. Auto: Wendet eine Korrektur für bekannte Apps wie Citrix Workspace oder HPE iLO an. Immer an: Korrektur immer verwenden. Aus: Korrektur nie verwenden.",
 				AbortOnFocusChange:               "Bei Fokuswechsel abbrechen",
+				LaunchStageFailed:                "goclip konnte im lokalen Anwendungsdatenordner nicht vorbereitet werden.",
+				LaunchNativeProbeFailed:          "Die Windows-OpenGL-Prüfung ist unerwartet fehlgeschlagen. Mesa wurde nicht gestartet.",
+				LaunchMesaProbeFailed:            "Natives OpenGL ist nicht verfügbar und Mesa LLVMpipe konnte nicht starten. Prüfen Sie, ob Windows das Laden der mitgelieferten DLLs zulässt.",
+				LaunchAppFailed:                  "Das goclip-Fenster konnte nicht gestartet werden oder wurde unerwartet geschlossen.",
+				LaunchCleanupFailed:              "Die temporären Startdateien von goclip konnten nicht entfernt werden.",
 
 				// Settings page
 				SettingsTitle:               "Einstellungen",
