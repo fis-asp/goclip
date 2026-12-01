@@ -1,11 +1,11 @@
 module goclip
 
-go 1.25.0
+go 1.26.0
 
 require (
 	fyne.io/fyne/v2 v2.8.1
 	github.com/jeandeaual/go-locale v0.0.0-20250612000132-0ef82f21eade
-	golang.org/x/sys v0.45.0
+	golang.org/x/sys v0.48.0
 )
 
 require (
