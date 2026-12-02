@@ -65,11 +65,13 @@ jobs:
           cache: true
 
       - name: Install MSYS2 (MinGW-w64) for CGO
+        id: msys2
         uses: msys2/setup-msys2@v2
         with:
           release: false
           update: false
           msystem: MINGW64
+          install: mingw-w64-x86_64-binutils
 
       - name: Add MinGW to PATH
         shell: pwsh
@@ -150,17 +152,23 @@ jobs:
 
       - name: Test renderer selection and build Mesa launcher
         shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
+          $objdump = Join-Path $Env:MSYS2_LOCATION 'mingw64/bin/objdump.exe'
+          if (-not (Test-Path -LiteralPath $objdump -PathType Leaf)) {
+            throw 'MSYS2 MinGW64 objdump.exe is missing. Check the mingw-w64-x86_64-binutils installation.'
+          }
           go test -mod=readonly ./internal/mesalaunch
           Copy-Item -LiteralPath resource_windows_amd64.syso -Destination cmd/goclip-mesa/goclip-mesa.syso
           ./scripts/build-windows-mesa.ps1 -NativeExe dist/goclip-windows-amd64.exe -Version $Env:APP_VERSION `
             -SevenZip "${Env:ProgramFiles}\7-Zip\7z.exe"
-          $nativeImports = & x86_64-w64-mingw32-objdump -p dist/goclip-windows-amd64.exe
+          $nativeImports = & $objdump -p dist/goclip-windows-amd64.exe
           if (-not ($nativeImports -match 'DLL Name:\s*opengl32\.dll')) {
             throw 'The native GUI must import opengl32.dll.'
           }
-          $imports = & x86_64-w64-mingw32-objdump -p dist/goclip-windows-amd64-mesa.exe
+          $imports = & $objdump -p dist/goclip-windows-amd64-mesa.exe
           if ($imports -match 'DLL Name:\s*(opengl32|libgallium_wgl)\.dll') {
             throw 'The launcher must not load OpenGL before it selects a renderer.'
           }
