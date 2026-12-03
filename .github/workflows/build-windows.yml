@@ -150,7 +150,7 @@ jobs:
             dist/goclip-${{ env.APP_VERSION }}-windows-amd64.zip
           if-no-files-found: error
 
-      - name: Test renderer selection and build Mesa launcher
+      - name: Run Windows tests and build Mesa launcher
         shell: pwsh
         env:
           MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
@@ -160,7 +160,7 @@ jobs:
           if (-not (Test-Path -LiteralPath $objdump -PathType Leaf)) {
             throw 'MSYS2 MinGW64 objdump.exe is missing. Check the mingw-w64-x86_64-binutils installation.'
           }
-          go test -mod=readonly ./internal/mesalaunch
+          go test -mod=readonly ./internal/winwindow ./internal/mesalaunch
           Copy-Item -LiteralPath resource_windows_amd64.syso -Destination cmd/goclip-mesa/goclip-mesa.syso
           ./scripts/build-windows-mesa.ps1 -NativeExe dist/goclip-windows-amd64.exe -Version $Env:APP_VERSION `
             -SevenZip "${Env:ProgramFiles}\7-Zip\7z.exe"
@@ -172,6 +172,7 @@ jobs:
           if ($imports -match 'DLL Name:\s*(opengl32|libgallium_wgl)\.dll') {
             throw 'The launcher must not load OpenGL before it selects a renderer.'
           }
+          Copy-Item -LiteralPath dist/goclip-windows-amd64-mesa.exe -Destination "dist/goclip-${Env:APP_VERSION}-windows-amd64-mesa.exe"
 
       - name: Upload Mesa artifact
         uses: actions/upload-artifact@v4
@@ -179,6 +180,7 @@ jobs:
           name: goclip-${{ env.APP_VERSION }}-windows-amd64-mesa
           path: |
             dist/goclip-windows-amd64-mesa.exe
+            dist/goclip-${{ env.APP_VERSION }}-windows-amd64-mesa.exe
             dist/goclip-windows-amd64-mesa-notices.zip
             dist/goclip-windows-amd64-mesa.cdx.json
           if-no-files-found: error
@@ -212,7 +214,7 @@ jobs:
         run: |
           assets="dist/goclip-windows-amd64.exe,dist/goclip-${APP_VERSION}-windows-amd64.exe,dist/goclip-${APP_VERSION}-windows-amd64.zip"
           if [ "$PUBLISH_WINDOWS_MESA" = "true" ]; then
-            assets="$assets,dist/goclip-windows-amd64-mesa.exe,dist/goclip-windows-amd64-mesa-notices.zip,dist/goclip-windows-amd64-mesa.cdx.json"
+            assets="$assets,dist/goclip-windows-amd64-mesa.exe,dist/goclip-${APP_VERSION}-windows-amd64-mesa.exe,dist/goclip-windows-amd64-mesa-notices.zip,dist/goclip-windows-amd64-mesa.cdx.json"
           fi
           printf 'paths=%s\n' "$assets" >> "$GITHUB_OUTPUT"
       - name: Publish GitHub Release (tagged)

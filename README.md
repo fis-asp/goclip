@@ -38,6 +38,7 @@ Some apps and browser-embedded consoles (e.g. VMware/KVM) ignore Unicode paste o
 
 - **Target window selection** from a dropdown  
   - Or click **Clear** → nothing selected means **“use last active window”** automatically.
+  - On Windows, dragging GoClip by its title bar does not take focus from the previous window. GoClip and the `EAWorkWindow` helper are excluded from target tracking regardless of the UI language.
 - **Layout-aware typing** using OS keyboard layouts
   - **Windows**: Multiple keyboard layouts supported via `VkKeyScanExW`/`MapVirtualKeyExW` with scan codes
   - **macOS**: Uses system keyboard layout with Unicode character injection
@@ -206,7 +207,7 @@ This repo includes workflows to build and publish binaries on push and tags:
 - Builds `goclip-windows-amd64.exe` and the optional `goclip-windows-amd64-mesa.exe` launcher
 - Uploads both builds for testing, including on pull requests (which do not publish releases)
 - On tags (`v*`) also creates a **GitHub Release** and attaches the files
-- Publishes the Mesa launcher, notices, and SBOM only when the repository variable `PUBLISH_WINDOWS_MESA` is `true`. Before enabling it, review the bundled dependency notices and verify that the launcher opens and types into the intended target both on a native Windows PC and in the affected VM session. On the PC, the child process should load the system `opengl32.dll`; on the VM, it should load `opengl32.dll` and `libgallium_wgl.dll` from the staged `mesa` directory.
+- Publishes the Mesa launcher, notices, and SBOM only when the repository variable `PUBLISH_WINDOWS_MESA` is `true`. The release includes both `goclip-windows-amd64-mesa.exe` and a versioned copy named `goclip-v<version>-windows-amd64-mesa.exe`. Before enabling publication, review the bundled dependency notices and verify that the launcher opens and types into the intended target both on a native Windows PC and in the affected VM session. On the PC, the child process should load the system `opengl32.dll`; on the VM, it should load `opengl32.dll` and `libgallium_wgl.dll` from the staged `mesa` directory.
 
 ### macOS workflow
 ```

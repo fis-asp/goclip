@@ -20,6 +20,7 @@ import (
 
 	"goclip/config"
 	"goclip/internal/mesalaunch"
+	"goclip/internal/winwindow"
 	"goclip/localization"
 
 	_ "embed"
@@ -230,35 +231,21 @@ var windowTextBufPool = sync.Pool{
 	},
 }
 
-// Pool of UTF-16 buffers for QueryFullProcessImageNameW
-var exePathBufPool = sync.Pool{
-	New: func() any {
-		buf := make([]uint16, 1024) // ~2KB default, enough for most paths
-		return &buf
-	},
-}
-
 var (
-	user32   = windows.NewLazySystemDLL("user32.dll")
-	kernel32 = windows.NewLazySystemDLL("kernel32.dll")
+	user32 = windows.NewLazySystemDLL("user32.dll")
 
-	procEnumWindows              = user32.NewProc("EnumWindows")
-	procIsWindowVisible          = user32.NewProc("IsWindowVisible")
-	procGetWindowTextW           = user32.NewProc("GetWindowTextW")
-	procGetWindowTextLengthW     = user32.NewProc("GetWindowTextLengthW")
-	procSetForegroundWindow      = user32.NewProc("SetForegroundWindow")
-	procSendInput                = user32.NewProc("SendInput")
-	procVkKeyScanExW             = user32.NewProc("VkKeyScanExW")
-	procMapVirtualKeyExW         = user32.NewProc("MapVirtualKeyExW")
-	procLoadKeyboardLayoutW      = user32.NewProc("LoadKeyboardLayoutW")
-	procGetKeyboardLayout        = user32.NewProc("GetKeyboardLayout")
-	procGetWindowThreadProcessId = user32.NewProc("GetWindowThreadProcessId")
-	procGetForegroundWindow      = user32.NewProc("GetForegroundWindow")
-	procSetWindowPos             = user32.NewProc("SetWindowPos")
-	procFindWindowW              = user32.NewProc("FindWindowW")
-	procGetClassNameW            = user32.NewProc("GetClassNameW")
-
-	procQueryFullProcessImageNameW = kernel32.NewProc("QueryFullProcessImageNameW")
+	procEnumWindows          = user32.NewProc("EnumWindows")
+	procIsWindowVisible      = user32.NewProc("IsWindowVisible")
+	procGetWindowTextW       = user32.NewProc("GetWindowTextW")
+	procGetWindowTextLengthW = user32.NewProc("GetWindowTextLengthW")
+	procSetForegroundWindow  = user32.NewProc("SetForegroundWindow")
+	procSendInput            = user32.NewProc("SendInput")
+	procVkKeyScanExW         = user32.NewProc("VkKeyScanExW")
+	procMapVirtualKeyExW     = user32.NewProc("MapVirtualKeyExW")
+	procLoadKeyboardLayoutW  = user32.NewProc("LoadKeyboardLayoutW")
+	procGetKeyboardLayout    = user32.NewProc("GetKeyboardLayout")
+	procSetWindowPos         = user32.NewProc("SetWindowPos")
+	procFindWindowW          = user32.NewProc("FindWindowW")
 )
 
 const (
@@ -277,8 +264,6 @@ const (
 
 	mapvkVKToVSC = 0
 
-	processQueryLimitedInformation = 0x1000
-
 	// SetWindowPos flags
 	swpNoSize     = 0x0001
 	swpNoMove     = 0x0002
@@ -286,40 +271,6 @@ const (
 	hwndTopmost   = ^uintptr(0) // -1 (HWND_TOPMOST)
 	hwndNoTopmost = ^uintptr(1) // -2 (HWND_NOTOPMOST)
 )
-
-// ---------- Ignore lists (lowercased) ----------
-var ignoredProcessNamesLower = map[string]struct{}{
-	"goclip.exe": {}, // ignore itself
-	// add more exe names here if needed, e.g. some.exe
-}
-
-var ignoredTitleSubstringsLower = []string{
-	"task switch",                // EN: "Task Switching"
-	"task view",                  // EN: "Task View" (Win+Tab)
-	"program manager",            // desktop shell surface
-	"aufgabenansicht",            // DE: Task View
-	"aufgabenumschaltung",        // DE: Task Switching
-	"vue des tâches",             // FR: Task View
-	"changement de tâches",       // FR: Task Switching
-	"vista de tareas",            // ES: Task View
-	"visualizzazione attività",   // IT: Task View
-	"taakweergave",               // NL: Task View
-	"visão de tarefas",           // PT: Task View
-	"vista de tarefas",           // PT-BR: Task View
-	"aktivitetsvy",               // SV: Task View
-	"tehtävänäkymä",              // FI: Task View
-	"oppgavevisning",             // NO: Task View
-}
-
-// ignoredClassNamesLower contains window class names (language-independent)
-// that should always be ignored. This is the most reliable way to filter
-// system UI like the Alt+Tab switcher across all Windows languages.
-var ignoredClassNamesLower = map[string]struct{}{
-	"taskswitcherwnd":            {}, // Classic Alt+Tab
-	"taskswitcheroverlaywnd":     {}, // Alt+Tab overlay
-	"multitaskingviewframe":      {}, // Win10/11 modern Alt+Tab & Task View
-	"windows.ui.core.corewindow": {}, // UWP system windows (Start menu, Task View)
-}
 
 type appCompatibilityRule struct {
 	Name            string
@@ -423,8 +374,9 @@ var (
 )
 
 const (
-	eventSystemForeground = 0x0003
-	winEventOutOfContext  = 0x0000
+	eventSystemForeground  = 0x0003
+	winEventOutOfContext   = 0x0000
+	winEventSkipOwnProcess = 0x0002
 )
 
 // startForegroundWatcher sets up a WinEventHook for EVENT_SYSTEM_FOREGROUND.
@@ -449,7 +401,7 @@ func startForegroundWatcher(
 		title := strings.TrimSpace(getWindowText(h))
 
 		// Call client callback only if meaningful
-		if title != "" && !shouldIgnoreWindow(h, title, selfExeLower) {
+		if title != "" && !winwindow.IgnoreTarget(h, title, selfExeLower) {
 			onChange(h, title)
 		}
 		return 0
@@ -466,7 +418,7 @@ func startForegroundWatcher(
 		cb,                             // callback
 		0,                              // processId
 		0,                              // threadId
-		uintptr(winEventOutOfContext),  // flags -> don't inject into processes
+		uintptr(winEventOutOfContext|winEventSkipOwnProcess),
 	)
 	if r == 0 {
 		return fmt.Errorf("SetWinEventHook failed: %v", err)
@@ -719,11 +671,6 @@ func stopHotkeyListener() {
 	hotkeyMu.Unlock()
 }
 
-func getForegroundWindow() windows.Handle {
-	r, _, _ := procGetForegroundWindow.Call()
-	return windows.Handle(r)
-}
-
 // setWindowAlwaysOnTop sets the given window handle to always on top or removes that state
 func setWindowAlwaysOnTop(hwnd windows.Handle, topmost bool) {
 	var insertAfter uintptr
@@ -788,88 +735,9 @@ func getWindowText(hwnd windows.Handle) string {
 	return text
 }
 
-func getWindowProcessExeBase(hwnd windows.Handle) string {
-	// Get PID for window
-	var pid uint32
-	procGetWindowThreadProcessId.Call(uintptr(hwnd), uintptr(unsafe.Pointer(&pid)))
-	if pid == 0 {
-		return ""
-	}
-
-	// Open process with minimal rights
-	h, err := windows.OpenProcess(processQueryLimitedInformation, false, pid)
-	if err != nil {
-		return ""
-	}
-	defer windows.CloseHandle(h)
-
-	// Get buffer from pool
-	p := exePathBufPool.Get().(*[]uint16)
-	buf := *p
-	size := uint32(len(buf))
-
-	// Query the full process path
-	r1, _, _ := procQueryFullProcessImageNameW.Call(
-		uintptr(h),
-		uintptr(0),
-		uintptr(unsafe.Pointer(&buf[0])),
-		uintptr(unsafe.Pointer(&size)),
-	)
-
-	var exe string
-	if r1 != 0 && size > 0 {
-		exe = strings.ToLower(filepath.Base(windows.UTF16ToString(buf[:size])))
-	}
-
-	// Put back if not grown too large
-	if cap(buf) <= 8192 { // e.g. ~16KB characters ~32KB memory
-		exePathBufPool.Put(&buf)
-	}
-
-	return exe
-}
-
-// getWindowClassName retrieves the window class name (language-independent).
-func getWindowClassName(hwnd windows.Handle) string {
-	var buf [256]uint16
-	n, _, _ := procGetClassNameW.Call(uintptr(hwnd), uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
-	if n == 0 {
-		return ""
-	}
-	return strings.ToLower(windows.UTF16ToString(buf[:n]))
-}
-
-func shouldIgnoreWindow(hwnd windows.Handle, title string, selfExeLower string) bool {
-	t := strings.ToLower(strings.TrimSpace(title))
-	if t == "" {
-		return true
-	}
-	// Check window class name first (language-independent, most reliable)
-	if cls := getWindowClassName(hwnd); cls != "" {
-		if _, ok := ignoredClassNamesLower[cls]; ok {
-			return true
-		}
-	}
-	for _, sub := range ignoredTitleSubstringsLower {
-		if strings.Contains(t, sub) {
-			return true
-		}
-	}
-	exe := getWindowProcessExeBase(hwnd)
-	if exe != "" {
-		if exe == selfExeLower {
-			return true
-		}
-		if _, ok := ignoredProcessNamesLower[exe]; ok {
-			return true
-		}
-	}
-	return false
-}
-
 func matchesModifierCompatibilityWindow(hwnd windows.Handle) bool {
 	title := strings.ToLower(strings.TrimSpace(getWindowText(hwnd)))
-	exe := getWindowProcessExeBase(hwnd)
+	exe := winwindow.ProcessExeBase(hwnd)
 	if title == "" && exe == "" {
 		return false
 	}
@@ -903,7 +771,7 @@ func enumWindows(selfExeLower string) []windowInfo {
 			return 1
 		}
 		title := strings.TrimSpace(getWindowText(hwnd))
-		if shouldIgnoreWindow(hwnd, title, selfExeLower) {
+		if winwindow.IgnoreTarget(hwnd, title, selfExeLower) {
 			return 1
 		}
 		wins = append(wins, windowInfo{Hwnd: hwnd, Title: title})
@@ -1935,7 +1803,7 @@ func main() {
 					return true
 				}
 				if abortOnFocusChange {
-					current := getForegroundWindow()
+					current := winwindow.Foreground()
 					if current != 0 && current != hwnd {
 						return true
 					}
@@ -2014,7 +1882,7 @@ func main() {
 					return true
 				}
 				if abortOnFocusChange {
-					current := getForegroundWindow()
+					current := winwindow.Foreground()
 					if current != 0 && current != hwnd {
 						return true
 					}
@@ -2612,5 +2480,9 @@ func main() {
 	// Ensure hotkey cleanup on exit
 	defer stopHotkeyListener()
 
-	w.ShowAndRun()
+	w.Show()
+	if err := winwindow.InstallInactiveCaptionDrag(w); err != nil {
+		log.Printf("Could not enable non-activating title-bar dragging: %v", err)
+	}
+	myApp.Run()
 }
