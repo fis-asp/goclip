@@ -134,12 +134,12 @@ This is why web consoles and VMs that ignore paste/Unicode still receive keystro
 
 ### Windows
 - Windows 10/11 (x64)
-- Go 1.26.x (to build)
+- Go 1.27.5 or later (to build)
 - CGO toolchain (MinGW-w64) for Fyne
 
 ### macOS
-- macOS 10.13+ (High Sierra or later)
-- Go 1.26.x (to build)
+- macOS 13 (Ventura) or later
+- Go 1.27.5 or later (to build)
 - Xcode Command Line Tools (for CGO)
 
 ---
