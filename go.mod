@@ -3,7 +3,7 @@ module goclip
 go 1.27.5
 
 require (
-	fyne.io/fyne/v2 v2.8.4
+	fyne.io/fyne/v2 v2.8.5
 	github.com/go-gl/gl v0.0.0-20260331235117-4566fea9a276
 	github.com/go-gl/glfw/v3.4/glfw v0.1.0-pre.2
 	github.com/jeandeaual/go-locale v0.0.0-20250612000132-0ef82f21eade
